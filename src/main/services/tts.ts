@@ -1,5 +1,8 @@
-import { exec, spawn } from 'child_process'
+import { exec } from 'child_process'
 import { promisify } from 'util'
+import { writeFile, unlink } from 'fs/promises'
+import { join } from 'path'
+import { tmpdir } from 'os'
 import OpenAI from 'openai'
 
 const execAsync = promisify(exec)
@@ -36,13 +39,15 @@ export async function speak(text: string): Promise<void> {
     })
 
     const audioBuffer = Buffer.from(await response.arrayBuffer())
-
-    await new Promise<void>((resolve, reject) => {
-      const afplay = spawn('afplay', ['-'], { stdio: ['pipe', 'ignore', 'ignore'] })
-      afplay.on('error', reject)
-      afplay.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`afplay exit ${code}`))))
-      afplay.stdin.end(audioBuffer)
-    })
+    // afplay doesn't reliably play MP3 from stdin — write a small temp file
+    // (write is ~1ms for <100KB of audio; total latency is dominated by the API call)
+    const tempFile = join(tmpdir(), `mm-tts-${Date.now()}.mp3`)
+    await writeFile(tempFile, audioBuffer)
+    try {
+      await execAsync(`afplay "${tempFile}"`)
+    } finally {
+      unlink(tempFile).catch(() => {})
+    }
   } catch (error) {
     console.error('OpenAI TTS failed, falling back to macOS say:', error)
     const sanitizedText = cleanText.replace(/'/g, "'\\''")
