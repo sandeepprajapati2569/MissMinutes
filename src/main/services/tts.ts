@@ -18,18 +18,28 @@ function getTTSClient(): OpenAI {
   return ttsClient
 }
 
-export async function speak(text: string): Promise<void> {
+export interface PreparedSpeech {
+  tempFile: string | null // null means fallback-only (OpenAI TTS failed during prep)
+  fallbackText: string // sanitized text for macOS say fallback
+}
+
+/**
+ * Phase 1: Generate audio (the slow part — API call + write temp file).
+ * Call this FIRST, then set the "talking" state, then call playSpeech().
+ * This keeps mouth animation in sync with actual audio playback.
+ */
+export async function prepareSpeech(text: string): Promise<PreparedSpeech | null> {
   const cleanText = text
     .replace(/\[emotion:\w+\]\s*/g, '')
     .replace(/["`$\\]/g, '')
     .trim()
 
-  if (!cleanText) return
+  if (!cleanText) return null
+
+  const fallbackText = cleanText.replace(/'/g, "'\\''")
 
   try {
     const client = getTTSClient()
-    // Request MP3 (default) and stream it directly into afplay via stdin
-    // `-` tells afplay to read from stdin. No temp file = lower latency.
     const response = await client.audio.speech.create({
       model: 'tts-1',
       voice: 'nova',
@@ -39,35 +49,45 @@ export async function speak(text: string): Promise<void> {
     })
 
     const audioBuffer = Buffer.from(await response.arrayBuffer())
-    // afplay doesn't reliably play MP3 from stdin — write a small temp file
-    // (write is ~1ms for <100KB of audio; total latency is dominated by the API call)
     const tempFile = join(tmpdir(), `mm-tts-${Date.now()}.mp3`)
     await writeFile(tempFile, audioBuffer)
-    try {
-      await execAsync(`afplay "${tempFile}"`)
-    } finally {
-      unlink(tempFile).catch(() => {})
-    }
+    return { tempFile, fallbackText }
   } catch (error) {
-    console.error('OpenAI TTS failed, falling back to macOS say:', error)
-    const sanitizedText = cleanText.replace(/'/g, "'\\''")
-    try {
-      await execAsync(`say -v Samantha -r 200 '${sanitizedText}'`)
-    } catch {
-      console.error('TTS fallback also failed')
-    }
+    console.error('OpenAI TTS prep failed, will use macOS say fallback:', error)
+    return { tempFile: null, fallbackText }
   }
 }
 
-export async function speakAsync(text: string): Promise<{ process: ReturnType<typeof exec> }> {
-  // Simple fallback used rarely — kept for API compatibility
-  const cleanText = text
-    .replace(/\[emotion:\w+\]\s*/g, '')
-    .replace(/["`$\\]/g, '')
-    .trim()
-  const sanitizedText = (cleanText || 'hello').replace(/'/g, "'\\''")
-  const child = exec(`say -v Samantha -r 200 '${sanitizedText}'`)
-  return { process: child }
+/**
+ * Phase 2: Play audio. Returns when playback finishes.
+ * Call this AFTER setting state to "talking" so mouth syncs with voice.
+ */
+export async function playSpeech(prepared: PreparedSpeech): Promise<void> {
+  if (prepared.tempFile) {
+    try {
+      await execAsync(`afplay "${prepared.tempFile}"`)
+      return
+    } catch (err) {
+      console.error('afplay failed, using fallback:', err)
+    } finally {
+      unlink(prepared.tempFile).catch(() => {})
+    }
+  }
+  // Fallback to macOS say
+  try {
+    await execAsync(`say -v Samantha -r 200 '${prepared.fallbackText}'`)
+  } catch {
+    console.error('TTS fallback also failed')
+  }
+}
+
+/**
+ * Convenience function — prepare + play sequentially.
+ * Use prepareSpeech() + playSpeech() separately for better lip sync.
+ */
+export async function speak(text: string): Promise<void> {
+  const prepared = await prepareSpeech(text)
+  if (prepared) await playSpeech(prepared)
 }
 
 export async function getAvailableVoices(): Promise<string[]> {

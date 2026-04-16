@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { IPC } from '../shared/ipc-channels'
 import { getMainWindow } from './window'
 import { chat, isConfigured } from './services/claude'
-import { speak, stopSpeaking } from './services/tts'
+import { prepareSpeech, playSpeech, stopSpeaking } from './services/tts'
 import { transcribeAudio } from './services/stt'
 import { getFreshScreenshot } from './services/screenshot'
 import { executeTool } from './tools'
@@ -93,17 +93,23 @@ export function registerIpcHandlers(): void {
         conversationHistory.splice(0, conversationHistory.length - 100)
       }
 
-      // 2. TALKING - stop any previous TTS first, then set state
+      // 2. Pre-generate audio BEFORE animating mouth (keeps lip sync tight)
       await stopSpeaking()
+      const prepared = await prepareSpeech(cleanText)
+
       sendState('talking')
       sendEmotion(emotion)
 
-      // Fire TTS in background - when it finishes, go idle
-      speak(cleanText)
-        .catch((err) => console.error('TTS error:', err))
-        .finally(() => sendState('idle'))
+      // Now play audio — mouth and voice start together
+      if (prepared) {
+        playSpeech(prepared)
+          .catch((err) => console.error('TTS play error:', err))
+          .finally(() => sendState('idle'))
+      } else {
+        sendState('idle')
+      }
 
-      // 3. Return the text immediately (don't wait for TTS)
+      // 3. Return the text immediately (don't wait for TTS playback to finish)
       return { text: cleanText, emotion }
     } catch (error) {
       clearTimeout(safetyTimer)
@@ -145,9 +151,10 @@ export function registerIpcHandlers(): void {
       const transcribedText = await transcribeAudio(audioBuffer)
       console.log('[Miss Minutes] Transcribed:', transcribedText)
 
-      if (!transcribedText || transcribedText === '[BLANK_AUDIO]') {
+      if (!transcribedText || transcribedText === '[BLANK_AUDIO]' || isWhisperHallucination(transcribedText)) {
+        console.log('[Miss Minutes] Discarding blank or hallucinated transcription')
         sendState('idle')
-        return { text: "I didn't catch that, sugar. Try again?", emotion: 'concerned' }
+        return { text: '', emotion: 'neutral', transcription: '' }
       }
 
       // Step 2: Run through the normal conversation pipeline
@@ -189,12 +196,18 @@ export function registerIpcHandlers(): void {
       }
 
       await stopSpeaking()
+      const prepared = await prepareSpeech(cleanText)
+
       sendState('talking')
       sendEmotion(emotion)
 
-      speak(cleanText)
-        .catch((err) => console.error('TTS error:', err))
-        .finally(() => sendState('idle'))
+      if (prepared) {
+        playSpeech(prepared)
+          .catch((err) => console.error('TTS play error:', err))
+          .finally(() => sendState('idle'))
+      } else {
+        sendState('idle')
+      }
 
       return { text: cleanText, emotion, transcription: transcribedText }
     } catch (error) {
@@ -208,6 +221,41 @@ export function registerIpcHandlers(): void {
       }
     }
   })
+}
+
+// Whisper often hallucinates when fed silence/noise. Common patterns:
+// - "Thank you for watching", "Thanks for watching"
+// - Repeated phrases like "very very very..."
+// - "Bye.", ".", "you", single words from near-silence
+// - Self-echo fragments with random grammar
+function isWhisperHallucination(text: string): boolean {
+  const t = text.trim().toLowerCase()
+  if (t.length < 2) return true
+
+  // Known hallucination phrases
+  const hallucinations = [
+    'thank you for watching',
+    'thanks for watching',
+    'thank you.',
+    'thanks.',
+    'bye.',
+    'bye bye',
+    'you.',
+    '.',
+    'mbc',
+    'subtitles by',
+    'the end'
+  ]
+  if (hallucinations.some((h) => t === h || t === h + '!')) return true
+
+  // Repetitive hallucinations (e.g. "very very very very")
+  const words = t.split(/\s+/)
+  if (words.length >= 3) {
+    const repeats = words.filter((w, i) => i > 0 && w === words[i - 1]).length
+    if (repeats / words.length > 0.4) return true
+  }
+
+  return false
 }
 
 // Decide whether to auto-capture a screenshot. Cheap regex beats a 500ms-2s capture.

@@ -35,8 +35,9 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     if (voiceDelayRef.current) clearTimeout(voiceDelayRef.current)
     if (isIdleOrListening) {
-      // Delay re-enabling mic by 500ms after TTS finishes to avoid feedback
-      voiceDelayRef.current = setTimeout(() => setVoiceEnabled(true), 500)
+      // Delay re-enabling mic by 1500ms after TTS finishes to avoid feedback
+      // (room echo of her own voice was triggering false transcriptions)
+      voiceDelayRef.current = setTimeout(() => setVoiceEnabled(true), 1500)
     } else {
       setVoiceEnabled(false)
     }

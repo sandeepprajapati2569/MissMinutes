@@ -80,7 +80,11 @@ export function useConversation(): {
           throw new Error('Not running in Electron')
         }
         const response = await window.api.sendVoice(audioBuffer) as { text: string; emotion?: string; transcription?: string }
-        const userText = response.transcription || '(voice message)'
+        // Empty text = main process discarded it as hallucination/silence
+        if (!response.text || !response.transcription) {
+          return
+        }
+        const userText = response.transcription
         handleResponse(response, userText)
       } catch (error) {
         console.error('Voice error:', error)

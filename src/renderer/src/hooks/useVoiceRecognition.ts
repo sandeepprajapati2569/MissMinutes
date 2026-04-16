@@ -17,10 +17,10 @@ interface UseVoiceRecognitionOptions {
   enabled: boolean
 }
 
-const SPEECH_THRESHOLD = 0.035 // RMS above this = speaking
-const SILENCE_THRESHOLD = 0.018 // RMS below this = silence
+const SPEECH_THRESHOLD = 0.05 // RMS above this = speaking (higher to reject echoes)
+const SILENCE_THRESHOLD = 0.025 // RMS below this = silence
 const SILENCE_DURATION = 700 // ms of silence before finalizing (snappier)
-const MIN_SPEECH_DURATION = 500 // ignore speech shorter than this (noise)
+const MIN_SPEECH_DURATION = 600 // ignore speech shorter than this (noise)
 
 export function useVoiceRecognition({ onAudioCaptured, enabled }: UseVoiceRecognitionOptions): void {
   const onAudioRef = useRef(onAudioCaptured)
