@@ -17,8 +17,8 @@ function getClient(): OpenAI {
   return client
 }
 
-// Tool definitions in OpenAI function calling format (disabled for now)
-/* const tools: OpenAI.ChatCompletionTool[] = [
+// Tool definitions in OpenAI function calling format
+const tools: OpenAI.ChatCompletionTool[] = [
   // === APP CONTROL ===
   {
     type: 'function',
@@ -292,7 +292,7 @@ function getClient(): OpenAI {
       }
     }
   }
-] */
+]
 
 export async function chat(
   userMessage: string,
@@ -336,8 +336,9 @@ export async function chat(
   let response = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
     max_tokens: 150,
+    tools,
     messages
-  }, { timeout: 15000 })
+  }, { timeout: 20000 })
 
   // Process tool calls in a loop
   let iterations = 0
@@ -394,8 +395,9 @@ export async function chat(
     response = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
       max_tokens: 150,
+      tools,
       messages
-    }, { timeout: 15000 })
+    }, { timeout: 20000 })
   }
 
   // Extract final text response

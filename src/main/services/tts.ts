@@ -1,8 +1,5 @@
-import { exec } from 'child_process'
+import { exec, spawn } from 'child_process'
 import { promisify } from 'util'
-import { writeFile, unlink } from 'fs/promises'
-import { join } from 'path'
-import { tmpdir } from 'os'
 import OpenAI from 'openai'
 
 const execAsync = promisify(exec)
@@ -28,24 +25,26 @@ export async function speak(text: string): Promise<void> {
 
   try {
     const client = getTTSClient()
+    // Request MP3 (default) and stream it directly into afplay via stdin
+    // `-` tells afplay to read from stdin. No temp file = lower latency.
     const response = await client.audio.speech.create({
       model: 'tts-1',
       voice: 'nova',
       input: cleanText,
-      speed: 1.15
+      speed: 1.15,
+      response_format: 'mp3'
     })
 
-    // Write to temp file and play
-    const tempFile = join(tmpdir(), `miss-minutes-tts-${Date.now()}.mp3`)
-    const buffer = Buffer.from(await response.arrayBuffer())
-    await writeFile(tempFile, buffer)
+    const audioBuffer = Buffer.from(await response.arrayBuffer())
 
-    await execAsync(`afplay "${tempFile}"`)
-    // Clean up temp file
-    unlink(tempFile).catch(() => {})
+    await new Promise<void>((resolve, reject) => {
+      const afplay = spawn('afplay', ['-'], { stdio: ['pipe', 'ignore', 'ignore'] })
+      afplay.on('error', reject)
+      afplay.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`afplay exit ${code}`))))
+      afplay.stdin.end(audioBuffer)
+    })
   } catch (error) {
     console.error('OpenAI TTS failed, falling back to macOS say:', error)
-    // Fallback to macOS say
     const sanitizedText = cleanText.replace(/'/g, "'\\''")
     try {
       await execAsync(`say -v Samantha -r 200 '${sanitizedText}'`)
@@ -56,33 +55,14 @@ export async function speak(text: string): Promise<void> {
 }
 
 export async function speakAsync(text: string): Promise<{ process: ReturnType<typeof exec> }> {
+  // Simple fallback used rarely — kept for API compatibility
   const cleanText = text
     .replace(/\[emotion:\w+\]\s*/g, '')
     .replace(/["`$\\]/g, '')
     .trim()
-
-  try {
-    const client = getTTSClient()
-    const response = await client.audio.speech.create({
-      model: 'tts-1',
-      voice: 'nova',
-      input: cleanText || 'hello',
-      speed: 1.15
-    })
-
-    const tempFile = join(tmpdir(), `miss-minutes-tts-${Date.now()}.mp3`)
-    const buffer = Buffer.from(await response.arrayBuffer())
-    await writeFile(tempFile, buffer)
-
-    const child = exec(`afplay "${tempFile}"`)
-    child.on('exit', () => unlink(tempFile).catch(() => {}))
-    return { process: child }
-  } catch {
-    // Fallback
-    const sanitizedText = (cleanText || 'hello').replace(/'/g, "'\\''")
-    const child = exec(`say -v Samantha -r 200 '${sanitizedText}'`)
-    return { process: child }
-  }
+  const sanitizedText = (cleanText || 'hello').replace(/'/g, "'\\''")
+  const child = exec(`say -v Samantha -r 200 '${sanitizedText}'`)
+  return { process: child }
 }
 
 export async function getAvailableVoices(): Promise<string[]> {

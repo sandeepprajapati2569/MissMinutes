@@ -51,18 +51,19 @@ export function registerIpcHandlers(): void {
       console.log('[Miss Minutes] API configured:', isConfigured(), '| Message:', message.substring(0, 50))
 
       if (isConfigured()) {
-        // Auto-capture screenshot for screen context
+        // Smart screenshot: only auto-capture when user mentions screen/UI
+        // (the AI can still call capture_screen tool when it needs a fresh one)
         let screenshot: string | undefined
-        try {
-          console.log('[Miss Minutes] Capturing screenshot...')
-          // Timeout screenshot after 5s — don't let it block the whole pipeline
-          screenshot = await Promise.race([
-            getFreshScreenshot(),
-            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 5000))
-          ])
-          console.log('[Miss Minutes] Screenshot:', screenshot ? 'captured' : 'skipped (timeout)')
-        } catch (err) {
-          console.warn('[Miss Minutes] Screenshot failed:', err)
+        if (needsScreenContext(message)) {
+          try {
+            console.log('[Miss Minutes] Screen context needed, capturing...')
+            screenshot = await Promise.race([
+              getFreshScreenshot(),
+              new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500))
+            ])
+          } catch (err) {
+            console.warn('[Miss Minutes] Screenshot failed:', err)
+          }
         }
 
         // Call OpenAI
@@ -155,13 +156,15 @@ export function registerIpcHandlers(): void {
       let responseText: string
       if (isConfigured()) {
         let screenshot: string | undefined
-        try {
-          screenshot = await Promise.race([
-            getFreshScreenshot(),
-            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 5000))
-          ])
-        } catch (err) {
-          console.warn('[Miss Minutes] Screenshot failed:', err)
+        if (needsScreenContext(transcribedText)) {
+          try {
+            screenshot = await Promise.race([
+              getFreshScreenshot(),
+              new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500))
+            ])
+          } catch (err) {
+            console.warn('[Miss Minutes] Screenshot failed:', err)
+          }
         }
         console.log('[Miss Minutes] Calling OpenAI with voice input...')
         responseText = await chat(transcribedText, conversationHistory, executeTool, screenshot)
@@ -205,6 +208,14 @@ export function registerIpcHandlers(): void {
       }
     }
   })
+}
+
+// Decide whether to auto-capture a screenshot. Cheap regex beats a 500ms-2s capture.
+function needsScreenContext(message: string): boolean {
+  const lower = message.toLowerCase()
+  return /\b(screen|click|button|window|tab|page|open|close|type|scroll|see|look|show|display|what.?s (on|this|that)|here|cursor|highlight|select|press|menu|toolbar|dialog|popup|notification)\b/.test(
+    lower
+  )
 }
 
 // ========== FALLBACK RESPONSES (no API key) ==========

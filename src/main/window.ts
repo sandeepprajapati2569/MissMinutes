@@ -28,14 +28,15 @@ export function createOverlayWindow(): BrowserWindow {
     }
   })
 
-  // Keep floating above other windows
-  mainWindow.setAlwaysOnTop(true, 'floating')
+  // Keep floating above other windows — use 'screen-saver' level so we
+  // float above even fullscreen apps (YouTube fullscreen, Zoom, games, etc.)
+  mainWindow.setAlwaysOnTop(true, 'screen-saver')
 
   // Allow click-through on transparent regions
   mainWindow.setIgnoreMouseEvents(false)
 
-  // Prevent the window from appearing in screenshots/screen sharing by default
-  mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false })
+  // Show on all workspaces AND over fullscreen apps
+  mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 
   // Forward renderer console logs to main process terminal (for debugging)
   mainWindow.webContents.on('console-message', (_event, level, message) => {
