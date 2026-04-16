@@ -403,6 +403,13 @@ function drawCharacter(
   // === ARMS === (drawn after body so they're visible on both sides)
   drawArms(ctx, cx, cy, bodyRadius, anim, state)
 
+  // === STATE INDICATORS ===
+  if (state === 'thinking') {
+    drawThinkingDots(ctx, cx - 15, cy - bodyRadius - 25, anim)
+  } else if (state === 'listening') {
+    drawListeningWaves(ctx, cx, cy - bodyRadius - 20, anim, voiceLevel)
+  }
+
   ctx.restore()
 }
 

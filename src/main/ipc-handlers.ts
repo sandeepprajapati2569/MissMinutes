@@ -92,7 +92,8 @@ export function registerIpcHandlers(): void {
         conversationHistory.splice(0, conversationHistory.length - 100)
       }
 
-      // 2. TALKING - set state BEFORE returning the response
+      // 2. TALKING - stop any previous TTS first, then set state
+      await stopSpeaking()
       sendState('talking')
       sendEmotion(emotion)
 
@@ -184,6 +185,7 @@ export function registerIpcHandlers(): void {
         conversationHistory.splice(0, conversationHistory.length - 100)
       }
 
+      await stopSpeaking()
       sendState('talking')
       sendEmotion(emotion)
 

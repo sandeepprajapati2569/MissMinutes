@@ -50,6 +50,9 @@ export function useConversation(): {
         if (!window.api?.sendMessage) {
           throw new Error('Not running in Electron')
         }
+        // Show thinking indicator while waiting
+        setCurrentResponse('Thinkin\'...')
+        setSpeechBubbleVisible(true)
         const response = await window.api.sendMessage(text)
         handleResponse(response, text)
       } catch (error) {

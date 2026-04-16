@@ -46,10 +46,12 @@ export default function SpeechBubble({
           exit={{ opacity: 0, scale: 0.8, y: 10 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
           style={{
-            maxWidth: 250,
+            position: 'relative',
+            maxWidth: 260,
             minWidth: 100,
-            maxHeight: 60,
-            overflow: 'hidden',
+            maxHeight: 100,
+            overflowY: 'auto',
+            overflowX: 'hidden',
             background: 'rgba(255, 252, 240, 0.95)',
             borderRadius: 16,
             padding: '8px 14px',

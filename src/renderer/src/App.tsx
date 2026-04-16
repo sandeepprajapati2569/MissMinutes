@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react'
+import React, { useEffect, useCallback, useState, useRef } from 'react'
 import Character from './components/Character'
 import SpeechBubble from './components/SpeechBubble'
 import InputBar from './components/InputBar'
@@ -27,8 +27,21 @@ export default function App(): React.JSX.Element {
   const { sendMessage, sendVoice, currentResponse, isBusy } = useConversation()
 
   // Always-on voice recognition - only pause during thinking/talking
-  // Use characterState (not isBusy) so voice starts immediately and resumes after responses
-  const voiceEnabled = characterState === 'idle' || characterState === 'listening'
+  // Add a short delay after talking ends to prevent mic picking up fading TTS audio
+  const isIdleOrListening = characterState === 'idle' || characterState === 'listening'
+  const [voiceEnabled, setVoiceEnabled] = useState(isIdleOrListening)
+  const voiceDelayRef = useRef<ReturnType<typeof setTimeout>>()
+
+  useEffect(() => {
+    if (voiceDelayRef.current) clearTimeout(voiceDelayRef.current)
+    if (isIdleOrListening) {
+      // Delay re-enabling mic by 500ms after TTS finishes to avoid feedback
+      voiceDelayRef.current = setTimeout(() => setVoiceEnabled(true), 500)
+    } else {
+      setVoiceEnabled(false)
+    }
+    return () => { if (voiceDelayRef.current) clearTimeout(voiceDelayRef.current) }
+  }, [isIdleOrListening])
   const handleVoiceAudio = useCallback(
     (audioBuffer: ArrayBuffer) => {
       sendVoice(audioBuffer)
